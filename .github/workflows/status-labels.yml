@@ -1,0 +1,23 @@
+name: status-labels
+
+# Thin caller of the shared kattakath/.github status-labels workflow: mirrors "auto-merge armed"
+# and "in the merge queue" as PR labels, so both show in the PR list. The labels are derived
+# from live PR state on every run (the reusable's header has the why).
+#
+# pull_request_target, not pull_request: a fork PR's pull_request token is read-only. Safe here
+# because the reusable never checks out or runs PR code; it reads metadata and edits labels.
+on:
+  pull_request_target:
+    types: [auto_merge_enabled, auto_merge_disabled, enqueued, dequeued, closed, reopened, synchronize]
+
+concurrency:
+  group: status-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # every run recomputes from live state, so the latest wins
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    uses: kattakath/.github/.github/workflows/status-labels.yml@72ee7b2a4568ec6f409ccdd836cb66edbf96dead # v1.4.0
