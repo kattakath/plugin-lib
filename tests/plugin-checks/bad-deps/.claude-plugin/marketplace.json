@@ -1,0 +1,1 @@
+{"name":"fixture","owner":{"name":"Owner"},"plugins":[{"name":"a","source":"./plugins/a"},{"name":"b","source":"./plugins/b"}]}
