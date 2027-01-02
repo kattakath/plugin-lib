@@ -32,7 +32,7 @@ def git(*args):
 
 def version_at(ref, name):
     try:
-        raw = git("show", f"{ref}:plugins/{name}/.claude-plugin/plugin.json")
+        raw = git("show", f"{ref}:./plugins/{name}/.claude-plugin/plugin.json")
     except subprocess.CalledProcessError:
         return None, False  # plugin absent at ref
     return json.loads(raw).get("version"), True
@@ -79,21 +79,24 @@ def self_test():
             fails += 1
             print(f"FAIL {args}: want {want!r}, got {got!r}", file=sys.stderr)
     fails += not root_case()
-    print(f"check-version-bump self-test: {len(cases) + 1 - fails}/{len(cases) + 1} passed")
+    fails += not root_case("market")
+    print(f"check-version-bump self-test: {len(cases) + 2 - fails}/{len(cases) + 2} passed")
     return fails == 0
 
 
-def root_case():
-    """--root: an unbumped change in a repo that is NOT the cwd must fail (git -C honours it)."""
+def root_case(subdir=""):
+    """--root: an unbumped change in a repo that is NOT the cwd must fail (git -C honours it), also
+    when the marketplace sits in a subdirectory of the repo (diff --relative and <ref>:./ read it)."""
     import tempfile
-    d = tempfile.mkdtemp()
+    top = tempfile.mkdtemp()
+    d = os.path.join(top, subdir) if subdir else top
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
     def sh(*a):
-        subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, env=env)
+        subprocess.run(["git", "-C", top, *a], check=True, capture_output=True, env=env)
     pj = os.path.join(d, "plugins", "p", ".claude-plugin")
     os.makedirs(pj)
-    os.makedirs(os.path.join(d, ".claude-plugin"))
+    os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
     with open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w") as f:
         json.dump({"plugins": [{"name": "p"}]}, f)
     with open(os.path.join(pj, "plugin.json"), "w") as f:
@@ -106,7 +109,7 @@ def root_case():
                        capture_output=True, text=True, cwd=tempfile.mkdtemp(), env=env)
     ok = r.returncode == 1 and "did not rise" in r.stderr
     if not ok:
-        print(f"FAIL --root case: rc={r.returncode} stderr={r.stderr!r}", file=sys.stderr)
+        print(f"FAIL --root case {subdir or '(top)'}: rc={r.returncode} stderr={r.stderr!r}", file=sys.stderr)
     return ok
 
 
@@ -121,7 +124,7 @@ def main():
     if len(argv) != 1:
         sys.exit(__doc__)
     base = git("merge-base", argv[0], "HEAD").strip()
-    changed = git("diff", "--name-only", base, "HEAD", "--", "plugins/").split()
+    changed = git("diff", "--name-only", "--relative", base, "HEAD", "--", "plugins/").split()
     names = sorted({p.split("/")[1] for p in changed if p.count("/") >= 2})
 
     errors = []
