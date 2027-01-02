@@ -31,11 +31,13 @@ def git(*args):
 
 
 def version_at(ref, name):
-    try:
-        raw = git("show", f"{ref}:./plugins/{name}/.claude-plugin/plugin.json")
-    except subprocess.CalledProcessError:
+    # Presence first: ls-tree prints nothing for a path absent at ref and fails only on a real
+    # error, so a corrupt object or a bad ref fails the check instead of reading as "deleted".
+    # Its pathspec is relative to the -C directory, like the show below.
+    path = f"plugins/{name}/.claude-plugin/plugin.json"
+    if not git("ls-tree", "--name-only", ref, "--", path).strip():
         return None, False  # plugin absent at ref
-    return json.loads(raw).get("version"), True
+    return json.loads(git("show", f"{ref}:./{path}")).get("version"), True
 
 
 def parse(v):
