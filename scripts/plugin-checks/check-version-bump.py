@@ -13,18 +13,21 @@ Rules, per plugin directory touched between BASE and HEAD:
 - a new plugin needs only a valid version; a deleted plugin needs nothing.
 The marketplace entry must NOT carry a version: plugin.json wins over it silently.
 
-Usage: check-version-bump.py BASE_REF   |   check-version-bump.py --self-test
+Usage: check-version-bump.py [--root REPO_DIR] BASE_REF   |   check-version-bump.py --self-test
+(--root, the marketplace repo to check, defaults to the current directory.)
 """
 import json
+import os
 import re
 import subprocess
 import sys
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+ROOT = "."
 
 
 def git(*args):
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=True).stdout
 
 
 def version_at(ref, name):
@@ -75,21 +78,54 @@ def self_test():
         if not ok:
             fails += 1
             print(f"FAIL {args}: want {want!r}, got {got!r}", file=sys.stderr)
-    print(f"check-version-bump self-test: {len(cases) - fails}/{len(cases)} passed")
+    fails += not root_case()
+    print(f"check-version-bump self-test: {len(cases) + 1 - fails}/{len(cases) + 1} passed")
     return fails == 0
 
 
+def root_case():
+    """--root: an unbumped change in a repo that is NOT the cwd must fail (git -C honours it)."""
+    import tempfile
+    d = tempfile.mkdtemp()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    def sh(*a):
+        subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, env=env)
+    pj = os.path.join(d, "plugins", "p", ".claude-plugin")
+    os.makedirs(pj)
+    os.makedirs(os.path.join(d, ".claude-plugin"))
+    with open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w") as f:
+        json.dump({"plugins": [{"name": "p"}]}, f)
+    with open(os.path.join(pj, "plugin.json"), "w") as f:
+        json.dump({"name": "p", "version": "1.0.0"}, f)
+    sh("init", "-q", "-b", "main"); sh("add", "-A"); sh("commit", "-qm", "base")
+    with open(os.path.join(d, "plugins", "p", "README.md"), "w") as f:
+        f.write("changed\n")
+    sh("add", "-A"); sh("commit", "-qm", "change without a bump")
+    r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--root", d, "HEAD~1"],
+                       capture_output=True, text=True, cwd=tempfile.mkdtemp(), env=env)
+    ok = r.returncode == 1 and "did not rise" in r.stderr
+    if not ok:
+        print(f"FAIL --root case: rc={r.returncode} stderr={r.stderr!r}", file=sys.stderr)
+    return ok
+
+
 def main():
-    if sys.argv[1:] == ["--self-test"]:
+    global ROOT
+    argv = sys.argv[1:]
+    if argv == ["--self-test"]:
         sys.exit(0 if self_test() else 1)
-    if len(sys.argv) != 2:
+    if len(argv) == 3 and argv[0] == "--root":
+        ROOT = argv[1]
+        argv = argv[2:]
+    if len(argv) != 1:
         sys.exit(__doc__)
-    base = git("merge-base", sys.argv[1], "HEAD").strip()
+    base = git("merge-base", argv[0], "HEAD").strip()
     changed = git("diff", "--name-only", base, "HEAD", "--", "plugins/").split()
     names = sorted({p.split("/")[1] for p in changed if p.count("/") >= 2})
 
     errors = []
-    market = json.loads(open(".claude-plugin/marketplace.json").read())
+    market = json.loads(open(os.path.join(ROOT, ".claude-plugin", "marketplace.json")).read())
     for e in market["plugins"]:
         if "version" in e:
             errors.append(f"marketplace entry {e['name']!r} carries a version; keep it in plugin.json only")

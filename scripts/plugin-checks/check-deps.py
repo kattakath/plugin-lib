@@ -21,7 +21,8 @@ the self-test pins the subset. Weakest assumption: no plugin uses a range form o
 `claude plugin validate` does not resolve dependencies (its documented checks are paths,
 userConfig and MCP entries), which is why this exists.
 
-Usage: check-deps.py [--self-test]
+Usage: check-deps.py [--root MARKETPLACE_DIR] [--self-test]
+(--root defaults to this script's parent.parent, the layout of kattakath/skills.)
 """
 import json
 import re
@@ -107,20 +108,34 @@ def self_test():
     }
     got = problems(fixture)
     want = ["a: needs b ^2.1.0, but this commit has b 2.0.3", "c: depends on 'gone', which is not a plugin in this marketplace"]
-    if bad or got != want:
-        print(f"check-deps self-test FAILED: ranges {bad}; problems {got}")
+    # --root: the same unmet range, read from a tree on disk instead of the script's own repo.
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    for name, man in {"a": fixture["a"], "b": fixture["b"]}.items():
+        (d / "plugins" / name / ".claude-plugin").mkdir(parents=True)
+        (d / "plugins" / name / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": name, **man}))
+    got_root = problems(load(d))
+    if bad or got != want or got_root != want[:1]:
+        print(f"check-deps self-test FAILED: ranges {bad}; problems {got}; --root {got_root}")
         return 1
-    print(f"check-deps self-test: {len(cases) + 1} cases pass")
+    print(f"check-deps self-test: {len(cases) + 2} cases pass")
     return 0
 
 
-def main():
-    if "--self-test" in sys.argv[1:]:
-        return self_test()
+def load(root):
     plugins = {}
-    for f in sorted(ROOT.glob("plugins/*/.claude-plugin/plugin.json")):
+    for f in sorted(root.glob("plugins/*/.claude-plugin/plugin.json")):
         man = json.loads(f.read_text())
         plugins[man.get("name") or f.parent.parent.name] = man
+    return plugins
+
+
+def main():
+    argv = sys.argv[1:]
+    if "--self-test" in argv:
+        return self_test()
+    root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else ROOT
+    plugins = load(root)
     out = problems(plugins)
     for p in out:
         print(f"check-deps: {p}")
