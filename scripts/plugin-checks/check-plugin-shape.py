@@ -143,10 +143,19 @@ def fleet_evidence(pdir):
 
 
 def main(argv):
-    root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path(__file__).resolve().parent.parent
+    # --root is required here (in kattakath/skills the default was the script's repo root; in
+    # plugin-lib's layout that is scripts/, so a default could only check the wrong tree).
+    if "--root" not in argv or argv.index("--root") + 1 >= len(argv):
+        print("usage: check-plugin-shape.py --root MARKETPLACE_DIR | --self-test", file=sys.stderr)
+        return 2
+    root = Path(argv[argv.index("--root") + 1])
     owner = json.loads((root / ".claude-plugin" / "marketplace.json").read_text())["owner"]["name"]
     fails = []
-    for pj in sorted(root.glob("plugins/*/.claude-plugin/plugin.json")):
+    manifests = sorted(root.glob("plugins/*/.claude-plugin/plugin.json"))
+    if not manifests:
+        print(f"check-plugin-shape: {root} has no plugins/*/.claude-plugin/plugin.json: nothing to check")
+        return 1
+    for pj in manifests:
         pdir = pj.parent.parent
         meta = json.loads(pj.read_text())
         owned = (meta.get("author") or {}).get("name") == owner

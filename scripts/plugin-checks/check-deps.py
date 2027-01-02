@@ -21,15 +21,15 @@ the self-test pins the subset. Weakest assumption: no plugin uses a range form o
 `claude plugin validate` does not resolve dependencies (its documented checks are paths,
 userConfig and MCP entries), which is why this exists.
 
-Usage: check-deps.py [--root MARKETPLACE_DIR] [--self-test]
-(--root defaults to this script's parent.parent, the layout of kattakath/skills.)
+Usage: check-deps.py --root MARKETPLACE_DIR   |   check-deps.py --self-test
+--root is required: it holds .claude-plugin/marketplace.json and plugins/*/. A root without
+the manifest, or with no plugins, FAILS, so a wrong path can never pass vacuously.
 """
 import json
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
 
@@ -134,8 +134,16 @@ def main():
     argv = sys.argv[1:]
     if "--self-test" in argv:
         return self_test()
-    root = Path(argv[argv.index("--root") + 1]) if "--root" in argv else ROOT
+    if "--root" not in argv or argv.index("--root") + 1 >= len(argv):
+        sys.exit(__doc__)
+    root = Path(argv[argv.index("--root") + 1])
+    if not (root / ".claude-plugin" / "marketplace.json").is_file():
+        print(f"check-deps: {root} has no .claude-plugin/marketplace.json: not a marketplace root")
+        return 1
     plugins = load(root)
+    if not plugins:
+        print(f"check-deps: {root} has no plugins/*/.claude-plugin/plugin.json: nothing to check")
+        return 1
     out = problems(plugins)
     for p in out:
         print(f"check-deps: {p}")

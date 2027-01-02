@@ -184,9 +184,22 @@
           checks.plugin-checks-good-deps = good.plugin-deps;
           checks.plugin-checks-bad-deps = mustFail (fixtureChecks "bad-deps").plugin-deps "a: needs b ^1.2.0, but this commit has b 1.1.9";
           checks.plugin-checks-bad-shape = mustFail (fixtureChecks "bad-shape").plugin-shape "agent-description-150b";
+          # A wrong root must never pass vacuously: a marketplace with no plugins, and a root one
+          # level too deep (a consumer passing ./plugins).
+          checks.plugin-checks-empty-deps = mustFail (fixtureChecks "empty").plugin-deps "nothing to check";
+          checks.plugin-checks-empty-shape = mustFail (fixtureChecks "empty").plugin-shape "nothing to check";
+          checks.plugin-checks-deep-root-deps =
+            mustFail
+              (inputs.self.lib.pluginChecks {
+                inherit pkgs;
+                root = ./tests/plugin-checks/good/plugins;
+              }).plugin-deps
+              "not a marketplace root";
           checks.plugin-checks-cli = pkgs.runCommandLocal "plugin-checks-cli" { } ''
             ${lib.getExe self'.packages.plugin-checks} deps --root ${./tests/plugin-checks/good}
             if ${lib.getExe self'.packages.plugin-checks} nope 2>/dev/null; then exit 1; fi
+            if ${lib.getExe self'.packages.plugin-checks} deps 2>/dev/null; then exit 1; fi
+            if ${lib.getExe self'.packages.plugin-checks} shape 2>/dev/null; then exit 1; fi
             touch $out
           '';
         };
